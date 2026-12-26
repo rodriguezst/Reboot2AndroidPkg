@@ -14,6 +14,8 @@
   Reboot2AndroidPkg/Reboot2AndroidPkg.dec
 
 [LibraryClasses]
+  BaseLib
+  CacheMaintenanceLib
   UefiApplicationEntryPoint
   UefiLib
   UefiBootServicesTableLib
