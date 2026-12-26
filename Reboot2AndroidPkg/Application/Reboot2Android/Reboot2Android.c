@@ -33,8 +33,8 @@ UefiMain (
   )
 {
   EFI_STATUS            Status;
+  EFI_PHYSICAL_ADDRESS  ExpectedPage;
   EFI_PHYSICAL_ADDRESS  TargetPage;
-  BOOLEAN               PageAllocated;
   volatile UINT64       *MagicPtr;
   UINT64                ReadBack;
 
@@ -48,34 +48,31 @@ UefiMain (
   }
 
   // Claim the target page before writing so firmware cannot allocate or clobber it
-  TargetPage    = MAGIC_ADDRESS & ~(EFI_PHYSICAL_ADDRESS)(EFI_PAGE_SIZE - 1);
-  PageAllocated = FALSE;
-  Status        = gBS->AllocatePages (
-                         AllocateAddress,
-                         EfiLoaderData,
-                         1,
-                         &TargetPage
-                         );
-  if (!EFI_ERROR (Status)) {
-    PageAllocated = TRUE;
-  } else if (Status == EFI_NOT_FOUND) {
-    //
-    // The page may already be reserved in the platform memory map
-    // (e.g., EfiReservedMemoryType) or already allocated. Warn and proceed so
-    // firmware builds that pre-reserve this region continue to work.
-    //
+  ExpectedPage = MAGIC_ADDRESS & ~(EFI_PHYSICAL_ADDRESS)(EFI_PAGE_SIZE - 1);
+  TargetPage   = ExpectedPage;
+  Status       = gBS->AllocatePages (
+                        AllocateAddress,
+                        EfiLoaderData,
+                        1,
+                        &TargetPage
+                        );
+  if (EFI_ERROR (Status)) {
     Print (
-      L"Reboot2Android: Warning: Could not claim page at 0x%lx (%r); proceeding.\n",
-      TargetPage,
-      Status
-      );
-  } else {
-    Print (
-      L"Reboot2Android: Failed to allocate page at 0x%lx: %r\n",
-      TargetPage,
+      L"Reboot2Android: Failed to claim page at 0x%lx: %r\n",
+      ExpectedPage,
       Status
       );
     return Status;
+  }
+
+  if (TargetPage != ExpectedPage) {
+    Print (
+      L"Reboot2Android: Unexpected page address returned (got 0x%lx, expected 0x%lx).\n",
+      TargetPage,
+      ExpectedPage
+      );
+    gBS->FreePages (TargetPage, 1);
+    return EFI_DEVICE_ERROR;
   }
 
   // Write the magic keyword at the target address
@@ -100,17 +97,11 @@ UefiMain (
       ReadBack,
       (UINT64)MAGIC_VALUE
       );
-    if (PageAllocated) {
-      gBS->FreePages (TargetPage, 1);
-    }
-
+    gBS->FreePages (TargetPage, 1);
     return EFI_DEVICE_ERROR;
   }
 
-  // Stall for 0.5 seconds
-  gBS->Stall (500000);
-
-  // Perform a warm reset
+  // Perform a warm reset immediately after the verified flush
   gRT->ResetSystem (
          EfiResetWarm,
          EFI_SUCCESS,
@@ -118,10 +109,14 @@ UefiMain (
          NULL
          );
 
-  // ResetSystem should not return; release the page if we claimed it
-  if (PageAllocated) {
-    gBS->FreePages (TargetPage, 1);
-  }
+  // ResetSystem should not return; scrub the magic value and release the page
+  *MagicPtr = 0;
+  MemoryFence ();
+  WriteBackInvalidateDataCacheRange (
+    (VOID *)(UINTN)MAGIC_ADDRESS,
+    sizeof (UINT64)
+    );
+  gBS->FreePages (TargetPage, 1);
 
   return EFI_DEVICE_ERROR;
 }
