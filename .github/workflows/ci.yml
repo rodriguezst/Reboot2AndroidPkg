@@ -7,13 +7,15 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
 
       - name: Checkout edk2
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
         with:
           repository: tianocore/edk2
           ref: edk2-stable202411
@@ -23,7 +25,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential uuid-dev iasl git gcc-aarch64-linux-gnu gcc-aarch64-linux-gnu
+          sudo apt-get install -y build-essential uuid-dev iasl git gcc-aarch64-linux-gnu
 
       - name: Build
         run: export GCC5_AARCH64_PREFIX=aarch64-linux-gnu- && make
@@ -33,12 +35,11 @@ jobs:
         with:
           name: Reboot2Android
           path: edk2/Build/Reboot2AndroidPkg/RELEASE_GCC5/AARCH64/Reboot2AndroidPkg/Application/Reboot2Android/Reboot2Android/OUTPUT/Reboot2Android.efi
-      
+
       - name: Create Release
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v1
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
           files: edk2/Build/Reboot2AndroidPkg/RELEASE_GCC5/AARCH64/Reboot2AndroidPkg/Application/Reboot2Android/Reboot2Android/OUTPUT/Reboot2Android.efi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
